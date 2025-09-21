@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GymPro Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .form-switch-enter { animation: fadeIn 0.3s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .spinner { border: 2px solid #f3f3f3; border-top: 2px solid #4f46e5; border-radius: 50%; width: 16px; height: 16px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .modal { display: none; }
+        .modal.is-open { display: flex; }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-200">
+
+    <div id="root">
+        <div class="min-h-screen flex items-center justify-center text-center px-4">
+            <div>
+                <h1 class="text-2xl font-bold text-red-400">Initialization Error</h1>
+                <p class="text-gray-400 mt-2">The application failed to start. This is usually caused by a bad code copy or a browser issue.</p>
+                <p class="text-gray-400 mt-1">Please press F12, open the "Console", and check for any red error messages.</p>
+            </div>
+        </div>
+    </div>
+    
+    <div id="toast" class="fixed bottom-5 right-5 bg-green-500 text-white py-2 px-4 rounded-lg shadow-lg transition-all duration-300 transform translate-x-[120%] z-50"></div>
+
+    <div id="add-plan-modal" class="modal fixed inset-0 bg-black bg-opacity-75 items-center justify-center p-4 z-50">
+        <div class="bg-gray-800 rounded-lg shadow-xl p-6 w-full max-w-lg">
+            <h3 class="text-2xl font-bold mb-4">Add New Workout Plan</h3>
+            <form id="add-plan-form">
+                <div class="space-y-4"><input name="name" type="text" required placeholder="Plan Name (e.g., 'Push Day')" class="w-full p-3 bg-gray-700 rounded-md"><textarea name="description" placeholder="Plan Description (optional)" class="w-full p-3 bg-gray-700 rounded-md h-24"></textarea><h4 class="font-semibold pt-2">Exercises</h4><div id="exercises-container" class="space-y-2 max-h-48 overflow-y-auto pr-2"></div><button type="button" data-action="add-exercise-field" class="text-indigo-400 hover:text-indigo-300 text-sm font-semibold">+ Add another exercise</button></div>
+                <div class="mt-6 flex justify-end space-x-3"><button type="button" data-action="close-modal" class="px-4 py-2 rounded-lg bg-gray-600 hover:bg-gray-500 font-semibold">Cancel</button><button type="submit" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold flex items-center justify-center">Save Plan</button></div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+    try {
+        const API_BASE_URL = 'http://127.0.0.1:5000';
+        const root = document.getElementById('root');
+        const toastEl = document.getElementById('toast');
+        const addPlanModal = document.getElementById('add-plan-modal');
+        let currentUser = null;
+
+        async function apiRequest(endpoint, method = 'GET', body = null) {
+            const options = { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : null };
+            try {
+                const response = await fetch(`${API_BASE_URL}${endpoint}`, options);
+                if (!response.ok) {
+                    const data = await response.json().catch(() => ({ error: 'An unknown server error occurred' }));
+                    throw new Error(data.error || `HTTP error! Status: ${response.status}`);
+                }
+                return await response.json();
+            } catch (error) {
+                console.error('API Request Error:', error);
+                if (error instanceof TypeError) {
+                    const serverDownError = "Error: Could not connect to the server. Please ensure the backend is running.";
+                    showToast(serverDownError, true);
+                    throw new Error(serverDownError);
+                }
+                showToast(error.message, true);
+                throw error;
+            }
+        }
+        
+        function renderAuthPage(error = null) {
+            root.innerHTML = `<div class="min-h-screen flex items-center justify-center bg-gray-900 px-4"><div id="auth-forms" class="max-w-md w-full"><div id="login-form-container" class="form-switch-enter"><div class="text-center mb-8"><h2 class="text-3xl font-extrabold text-white">Sign in to GymPro</h2></div><form id="login-form" class="bg-gray-800 p-8 rounded-xl shadow-lg space-y-6"><div id="login-error" class="text-red-400 text-sm text-center min-h-[20px]">${error || ''}</div><input name="email" type="email" required class="w-full p-3 bg-gray-700 rounded-md" placeholder="Email address"><input name="password" type="password" required class="w-full p-3 bg-gray-700 rounded-md" placeholder="Password"><button type="submit" class="w-full py-3 px-4 rounded-md text-white font-bold bg-indigo-600 hover:bg-indigo-700 flex items-center justify-center">Sign in</button><p class="text-center text-sm text-gray-400">No account? <button type="button" data-action="show-register" class="font-medium text-indigo-400 hover:text-indigo-300">Sign up</button></p></form></div><div id="register-form-container" class="hidden"><div class="text-center mb-8"><h2 class="text-3xl font-extrabold text-white">Create Account</h2></div><form id="register-form" class="bg-gray-800 p-8 rounded-xl shadow-lg space-y-6"><div id="register-error" class="text-red-400 text-sm text-center min-h-[20px]"></div><input name="email" type="email" required class="w-full p-3 bg-gray-700 rounded-md" placeholder="Email address"><input name="password" type="password" required class="w-full p-3 bg-gray-700 rounded-md" placeholder="Password"><button type="submit" class="w-full py-3 px-4 rounded-md text-white font-bold bg-indigo-600 hover:bg-indigo-700 flex items-center justify-center">Create Account</button><p class="text-center text-sm text-gray-400">Already a member? <button type="button" data-action="show-login" class="font-medium text-indigo-400 hover:text-indigo-300">Sign in</button></p></form></div></div></div>`;
+        }
+        
+        function renderAppShell() {
+            root.innerHTML = `<div class="min-h-screen flex flex-col md:flex-row"><nav class="bg-gray-800 p-4 md:w-64 flex flex-col"><div><h1 class="text-2xl font-bold text-white mb-8">GymPro</h1><ul class="space-y-2"><li><a href="#dashboard" class="nav-link p-3 rounded-lg hover:bg-gray-700 block">Dashboard</a></li><li><a href="#workouts" class="nav-link p-3 rounded-lg hover:bg-gray-700 block">Workout Plans</a></li><li><a href="#logs" class="nav-link p-3 rounded-lg hover:bg-gray-700 block">Workout Logs</a></li></ul></div><div class="mt-auto"><p class="text-sm text-center truncate mb-3" title="${currentUser.email}">${currentUser.email}</p><button data-action="sign-out" class="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded-lg">Sign Out</button></div></nav><main id="main-content" class="flex-1 p-4 sm:p-6 md:p-8 overflow-y-auto"></main></div>`;
+        }
+
+        async function renderPageContent() {
+            const hash = window.location.hash || '#dashboard';
+            const main = document.getElementById('main-content');
+            if (!main) return;
+            document.querySelectorAll('.nav-link').forEach(l => l.classList.toggle('bg-gray-700', l.getAttribute('href') === hash));
+            main.innerHTML = `<div id="page-content" class="form-switch-enter"><div class="spinner mx-auto mt-10"></div></div>`;
+            const content = document.getElementById('page-content');
+            try {
+                if (hash === '#dashboard') {
+                    const [membership, logs] = await Promise.all([apiRequest(`/users/${currentUser.userId}/membership`), apiRequest(`/users/${currentUser.userId}/logs`)]);
+                    const recentLog = logs.length > 0 ? `${logs[0].plan_name} on ${logs[0].formatted_date}` : 'No workouts logged yet.';
+                    content.innerHTML = `<h2 class="text-3xl font-bold mb-6 text-white">Dashboard</h2><div class="grid grid-cols-1 md:grid-cols-2 gap-6"><div class="bg-gray-800 p-6 rounded-lg"><h3 class="font-semibold text-lg text-indigo-400 mb-2">Membership</h3><p class="text-xl">${membership.plan} (${membership.status})</p><p class="text-sm text-gray-400 mt-1">Member since ${membership.start_date}</p></div><div class="bg-gray-800 p-6 rounded-lg"><h3 class="font-semibold text-lg text-indigo-400 mb-2">Last Workout</h3><p class="text-xl">${recentLog}</p></div></div>`;
+                } else if (hash === '#workouts') {
+                    const plans = await apiRequest(`/users/${currentUser.userId}/plans`);
+                    content.innerHTML = `<div class="flex justify-between items-center mb-6"><h2 class="text-3xl font-bold text-white">Workout Plans</h2><button data-action="show-plan-modal" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-lg">Add New Plan</button></div><div id="plans-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">${renderPlanCards(plans)}</div>`;
+                } else if (hash === '#logs') {
+                    const workoutLogs = await apiRequest(`/users/${currentUser.userId}/logs`);
+                    content.innerHTML = `<h2 class="text-3xl font-bold mb-6 text-white">Workout Logs</h2><div class="space-y-4">${workoutLogs.map(l => `<div class="bg-gray-800 p-4 rounded-lg flex justify-between items-center"><div><span class="font-bold text-lg text-white">${l.plan_name}</span></div><div class="text-sm text-gray-400">${l.formatted_date}</div></div>`).join('') || `<p class="text-gray-400">You haven't logged any workouts yet.</p>`}</div>`;
+                }
+            } catch (error) { handleLogout("Session expired or server unavailable. Please sign in again."); }
+        }
+
+        function renderPlanCards(plans) { return plans.map(p => `<div class="bg-gray-800 p-6 rounded-lg flex flex-col"><h3 class="text-xl font-bold">${p.name}</h3><p class="text-gray-400 my-2 flex-grow">${p.description || ''}</p><ul class="text-sm list-disc list-inside mb-4">${p.exercises.map(e => `<li>${e.name} (${e.sets}x${e.reps})</li>`).join('')}</ul><div class="mt-auto pt-4 border-t border-gray-700 flex space-x-2"><button data-action="log-workout" data-plan-id="${p.plan_id}" data-plan-name="${p.name}" class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-lg flex-1">Log Session</button><button data-action="delete-plan" data-plan-id="${p.plan_id}" class="bg-red-600 hover:bg-red-700 text-white font-bold p-2 rounded-lg" title="Delete Plan">🗑️</button></div></div>`).join('') || `<p class="col-span-full text-gray-400">No workout plans created yet.</p>`; }
+        
+        document.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const form = e.target;
+            const button = form.querySelector('button[type="submit"]');
+            if (!button) return;
+            const originalButtonText = button.innerHTML;
+            button.innerHTML = '<div class="spinner"></div>';
+            button.disabled = true;
+            try {
+                if (form.id.includes('-form')) {
+                    const errorEl = document.getElementById(`${form.id.split('-')[0]}-error`);
+                    if (errorEl) errorEl.textContent = '';
+                    try {
+                        if (form.id === 'login-form') {
+                            const { email, password } = Object.fromEntries(new FormData(form));
+                            const data = await apiRequest('/login', 'POST', { email, password });
+                            sessionStorage.setItem('gymproUser', JSON.stringify({ userId: data.user_id, email: data.email }));
+                            await init();
+                        } else if (form.id === 'register-form') {
+                            const { email, password } = Object.fromEntries(new FormData(form));
+                            await apiRequest('/register', 'POST', { email, password });
+                            showToast('Registration successful! Please sign in.');
+                            document.querySelector('[data-action="show-login"]').click();
+                        } else if (form.id === 'add-plan-form') {
+                            const formData = new FormData(form);
+                            const plan = { name: formData.get('name'), description: formData.get('description'), exercises: [] };
+                            const exerciseNames = formData.getAll('exercise-name');
+                            const exerciseSets = formData.getAll('exercise-sets');
+                            const exerciseReps = formData.getAll('exercise-reps');
+                            for(let i=0; i < exerciseNames.length; i++) {
+                                if(exerciseNames[i]) plan.exercises.push({ name: exerciseNames[i], sets: exerciseSets[i] || 0, reps: exerciseReps[i] || 0 });
+                            }
+                            await apiRequest(`/users/${currentUser.userId}/plans`, 'POST', plan);
+                            showToast('Workout plan saved!');
+                            addPlanModal.classList.remove('is-open');
+                            if(window.location.hash === '#workouts') await renderPageContent();
+                        }
+                    } catch (err) { if (errorEl) errorEl.textContent = err.message; }
+                }
+            } finally { button.innerHTML = originalButtonText; button.disabled = false; }
+        });
+
+        document.addEventListener('click', async (e) => {
+            const target = e.target.closest('[data-action]');
+            if (!target) return;
+            const action = target.dataset.action;
+            switch(action) {
+                case 'show-register': case 'show-login': document.getElementById('login-form-container').classList.toggle('hidden'); document.getElementById('register-form-container').classList.toggle('hidden'); document.getElementById(`${action.split('-')[1]}-form-container`).classList.add('form-switch-enter'); break;
+                case 'sign-out': handleLogout(); break;
+                case 'show-plan-modal': document.getElementById('add-plan-form').reset(); document.getElementById('exercises-container').innerHTML = ''; addExerciseField(); addPlanModal.classList.add('is-open'); break;
+                case 'close-modal': addPlanModal.classList.remove('is-open'); break;
+                case 'add-exercise-field': addExerciseField(); break;
+                case 'delete-plan': if (confirm('Are you sure you want to delete this workout plan?')) { try { await apiRequest(`/plans/${target.dataset.planId}`, 'DELETE'); showToast('Plan deleted.'); await renderPageContent(); } catch(err) {} } break;
+                case 'log-workout': const { planId, planName } = target.dataset; try { await apiRequest(`/users/${currentUser.userId}/logs`, 'POST', { planId, planName }); showToast(`Logged workout: ${planName}`); if(window.location.hash !== '#workouts') await renderPageContent(); } catch(err) {} break;
+            }
+        });
+
+        function addExerciseField() { const container = document.getElementById('exercises-container'); const div = document.createElement('div'); div.className = 'flex items-center space-x-2 animate-pulse bg-gray-700/50 p-2 rounded-md'; div.innerHTML = `<input name="exercise-name" type="text" placeholder="Exercise Name" required class="flex-grow p-2 bg-gray-600 rounded-md"><input name="exercise-sets" type="number" placeholder="Sets" required class="w-20 p-2 bg-gray-600 rounded-md"><input name="exercise-reps" type="number" placeholder="Reps" required class="w-20 p-2 bg-gray-600 rounded-md">`; container.appendChild(div); setTimeout(() => div.classList.remove('animate-pulse'), 500); }
+        function handleLogout(errorMessage = null) { sessionStorage.removeItem('gymproUser'); window.location.hash = ''; init(errorMessage); }
+        async function init(error = null) {
+            const user = sessionStorage.getItem('gymproUser');
+            if (user) { currentUser = JSON.parse(user); renderAppShell(); await renderPageContent(); window.addEventListener('hashchange', renderPageContent); } 
+            else { currentUser = null; renderAuthPage(error); window.removeEventListener('hashchange', renderPageContent); }
+        }
+        function showToast(message, isError = false) { toastEl.textContent = message; toastEl.className = `fixed bottom-5 right-5 text-white py-2 px-4 rounded-lg shadow-lg transition-all duration-300 transform ${isError ? 'bg-red-600' : 'bg-green-500'} translate-x-0 z-[100]`; setTimeout(() => { toastEl.classList.add('translate-x-[120%]'); }, 3500); }
+
+        init();
+
+    } catch (e) {
+        console.error("A critical JavaScript error occurred on initialization:", e);
+        const root = document.getElementById('root');
+        root.innerHTML = `<div class="min-h-screen flex items-center justify-center text-center px-4"><div class="bg-gray-800 p-8 rounded-lg"><h1 class="text-2xl font-bold text-red-400">Application Error</h1><p class="text-gray-300 mt-2">A critical error stopped the app from loading.</p><p class="text-gray-400 mt-4">This usually happens from a bad copy-paste. Please ensure the entire code was copied correctly.</p><p class="mt-4 text-xs text-gray-500">Details: <pre class="mt-2 text-left bg-gray-900 p-2 rounded">${e.message}</pre></p></div></div>`;
+    }
+    </script>
+</body>
+</html>
+
